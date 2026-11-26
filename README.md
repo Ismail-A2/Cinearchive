@@ -31,7 +31,7 @@ The full legal text is in the LICENCE file.
   the TMDB API but is not endorsed or certified by TMDB. Each person uses their
   own free TMDB API key, which is stored only on their own device.
   - Streaming availability data is provided by [JustWatch](https://www.justwatch.com), via TMDB.
-- Fonts are loaded from Google Fonts (Cormorant Garamond and Outfit).
+- Fonts are loaded from Google Fonts (Playfair Display and Outfit).
 
 ### No warranty
 
