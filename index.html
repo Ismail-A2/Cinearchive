@@ -213,7 +213,16 @@ details.how a{color:var(--brass)}
 .wall::after{content:"";position:absolute;inset:0;background:radial-gradient(120% 90% at 50% 50%,transparent 55%,rgba(0,0,0,.6));pointer-events:none}
 .wrow{display:flex;gap:1.2vh;width:max-content;animation:wallm var(--dur,90s) linear infinite}
 .wrow.rev{animation-direction:reverse}
-.wrow img{height:18vh;aspect-ratio:2/3;object-fit:cover;border-radius:4px;flex:none}
+.wrow img{height:var(--ph,30vh);aspect-ratio:2/3;object-fit:cover;border-radius:6px;flex:none}
+.slides{position:absolute;inset:0}
+.sl{position:absolute;inset:0;opacity:0;transition:opacity 3s ease}
+.sl.on{opacity:1}
+.sl i{position:absolute;inset:-6%;background-size:cover;background-position:center;filter:blur(38px) brightness(.45)}
+.sl img{position:absolute;left:50%;top:50%;height:94%;max-width:92%;object-fit:contain;transform:translate(-50%,-50%);border-radius:6px;box-shadow:0 30px 80px #000;animation:slz 30s linear forwards}
+@keyframes slz{from{transform:translate(-50%,-50%) scale(1)}to{transform:translate(-50%,-50%) scale(1.05)}}
+.cap{position:absolute;left:0;right:0;bottom:calc(18px + env(safe-area-inset-bottom,0px));text-align:center;font:600 20px var(--serif);color:rgba(242,232,213,.9);z-index:2;text-shadow:0 2px 12px #000;opacity:0;transition:opacity 1.2s;pointer-events:none}
+.wall.ui .cap{opacity:1}
+#thSvcWrap[hidden],#aSvcWrap[hidden]{display:none}
 @keyframes wallm{to{transform:translateX(-50%)}}
 #wallX{position:absolute;top:calc(14px + env(safe-area-inset-top,0px));right:14px;z-index:2;opacity:0;transition:opacity .4s;background:rgba(20,9,12,.8)}
 .wall.ui #wallX{opacity:1}
@@ -307,6 +316,7 @@ button.railt{background:none;border:0;padding:0;color:inherit;font:inherit;curso
   <div class="foot" style="justify-content:flex-start;margin-top:6px"><button class="btn" id="stoBtn">Check again</button><button class="btn" id="stoImg">Clear saved images</button><button class="btn" id="stoLists">Clear saved lists</button></div>
   <label>Backup</label>
   <div class="foot" style="justify-content:flex-start;margin-top:6px"><button class="btn" id="expBtn">Export backup</button><button class="btn" id="impBtn">Import backup</button></div>
+  <div class="foot" style="justify-content:flex-start;margin-top:6px"><button class="btn" id="csvBtn">Export to CSV</button><button class="btn" id="lbBtn">Import from Letterboxd</button></div>
   <input type="file" id="impFile" accept=".json,application/json" hidden>
   <p class="meta" style="font-size:13px" id="bstat">Saves your collection to a file. Your TMDB key is not included.</p>
   <div class="foot"><button class="btn" id="match">Match posters for my films</button><button class="btn" data-close>Close</button><button class="btn primary" id="saveKey">Save key</button></div>
@@ -356,6 +366,8 @@ button.railt{background:none;border:0;padding:0;color:inherit;font:inherit;curso
   <p class="meta" style="font-size:13px">Pick a theme and the app chooses films that fit it. You can still change the picks before the draw.</p>
   <label for="thCount">How many films</label><select id="thCount"><option>5</option><option selected>10</option><option>15</option><option>20</option><option>30</option></select>
   <label class="ck"><input type="checkbox" id="thTv">Include TV shows</label>
+  <label class="ck"><input type="checkbox" id="thStrm">Include titles on streaming</label>
+  <div id="thSvcWrap" hidden><label>Streaming services (none selected means all)</label><div class="fchips" id="thSvc"></div></div>
   <div id="thList" style="margin-top:12px;max-height:46vh;overflow-y:auto"></div>
   <p class="meta" id="thStat" style="font-size:13px"></p>
   <div class="foot"><button class="btn primary" data-close>Close</button></div>
@@ -370,7 +382,8 @@ button.railt{background:none;border:0;padding:0;color:inherit;font:inherit;curso
   <label for="aGenre">Genre (overrides mood)</label><select id="aGenre"></select>
   <label for="aRun">Runtime</label><select id="aRun"><option value="">Any</option><option value="100">Under 100 minutes</option><option value="120">Under 2 hours</option><option value="150">Under 2.5 hours</option><option value="-150">2.5 hours or longer</option></select>
   <label for="aCert">Age rating (UK)</label><select id="aCert"><option value="">Any</option><option value="1">Up to PG</option><option value="2">Up to 12 / 12A</option><option value="3">Up to 15</option></select>
-  <label for="aSrc">Pick from</label><select id="aSrc"><option value="films">My films</option><option value="tv">My TV shows</option><option value="mine">My films and TV shows</option><option value="all">Everything, including streaming</option></select>
+  <label for="aSrc">Pick from</label><select id="aSrc"><option value="films">My films</option><option value="tv">My TV shows</option><option value="mine">My films and TV shows</option><option value="all">Everything, including streaming</option><option value="strm">Streaming only (films and TV)</option></select>
+  <div id="aSvcWrap" hidden><label>Streaming services (none selected means all)</label><div class="fchips" id="aSvc"></div></div>
   <label class="ck"><input type="checkbox" id="aUn">Unwatched films only</label>
   <label class="ck"><input type="checkbox" id="aSkip" checked>Skip past Movie Night winners</label>
   <p class="meta" id="aStat" style="font-size:13px"></p>
@@ -740,8 +753,9 @@ async function getDetails(f){
   else{var gm=((d.release_dates||{}).results||[]).filter(function(r){return r.iso_3166_1==="GB"})[0];
     if(gm)for(var i=0;i<gm.release_dates.length;i++)if(gm.release_dates[i].certification){c=gm.release_dates[i].certification;break}}
   f.cert=c;f.det=1}
-async function fillDetails(list){
-  for(var i=0;i<list.length;i++){$("aStat").textContent="Looking up film details "+(i+1)+" of "+list.length+"\u2026";await getDetails(list[i])}}
+async function fillDetails(list,el){
+  el=el||$("aStat");
+  for(var i=0;i<list.length;i++){el.textContent="Looking up film details "+(i+1)+" of "+list.length+"\u2026";await getDetails(list[i])}}
 $("autoBtn").onclick=function(){
   var all={};films.concat(sall()).forEach(function(f){gl(f).forEach(function(g){all[g]=1})});
   $("aMood").innerHTML='<option value="">Any</option>'+Object.keys(MOODS).map(function(m){return'<option>'+m+'</option>'}).join("");
@@ -749,8 +763,8 @@ $("autoBtn").onclick=function(){
   $("aStat").textContent="";$("autoSheet").hidden=false};
 async function autoPick(start){
   var st=$("aStat"),mood=$("aMood").value,gen=$("aGenre").value,run=$("aRun").value,cert=$("aCert").value;
-  var src=$("aSrc").value,pool=films.filter(function(f){return src==="tv"?isTV(f):src==="films"?!isTV(f):true});
-  if(src==="all")pool=pool.concat(sall().filter(function(m){return !owned(m)}));
+  var src=$("aSrc").value,pool=src==="strm"?[]:films.filter(function(f){return src==="tv"?isTV(f):src==="films"?!isTV(f):true});
+  if(src==="all"||src==="strm")pool=pool.concat(sall().filter(function(m){return !owned(m)&&(!aSvc.length||m.svc.some(function(x){return aSvc.indexOf(x)>=0}))}));
   if($("aUn").checked)pool=pool.filter(function(f){return !f.watched});
   if($("aSkip").checked){var won={};hist.forEach(function(h){won[h.filmId]=1});pool=pool.filter(function(f){return !won[f.id]})}
   var want=gen?[gen]:(mood?MOODS[mood]:null),needD=!!(run||cert);
@@ -956,8 +970,8 @@ async function loadMoreStream(){
 $("moreBtn").onclick=loadMoreStream;
 /* more hub, stats, csv, poster wall, smart lists, edition and shelf */
 var moreView="hub",wallLock=null,wallT=null;
-var HUBS=[{k:"stats",o:1,t:"Stats",d:function(){return"Your collection in numbers"}},{k:"wall",o:5,t:"Poster wall",d:function(){return"A full-screen, slowly moving display of your posters"}},{k:"csv",o:7,t:"Export to spreadsheet",d:function(){return"Your whole collection as a CSV file"}}];
-var PAGES={stats:function(){return statsHtml()}},ACTIONS={wall:function(){openWall()},csv:function(){exportCsv()}};
+var HUBS=[{k:"stats",o:1,t:"Stats",d:function(){return"Your collection in numbers"}},{k:"wall",o:5,t:"Poster wall",d:function(){return"Large posters drifting slowly across the screen"}},{k:"wall2",o:5.5,t:"Full-screen posters",d:function(){return"One poster at a time, changing slowly"}}];
+var PAGES={stats:function(){return statsHtml()}},ACTIONS={wall:function(){openWall()},wall2:function(){openSlides()},csv:function(){exportCsv()}};
 $("eRate").innerHTML='<option value="">Not rated</option>'+[0.5,1,1.5,2,2.5,3,3.5,4,4.5,5].map(function(x){return'<option value="'+x+'">\u2605 '+x+'</option>'}).join("");
 function lcount(l){return l.smart?films.filter(function(f){return smartMatch(f,l.smart)}).length:l.ids.length}
 function smartMatch(f,c){
@@ -1036,17 +1050,35 @@ async function exportCsv(){
 function openWall(){
   var ps=films.filter(function(f){return f.poster});
   if(ps.length<3){toast("The wall needs at least three films with posters. Add your TMDB key in Settings.");return}
-  var rows=5,arr=shuffle(ps),h="";
+  var vh=innerHeight,rows=vh>=700?3:2,gap=Math.round(vh*.014),ph=Math.floor((vh-gap*(rows-1))/rows*.9),pw=ph*2/3,arr=shuffle(ps),h="";
   for(var r=0;r<rows;r++){
     var mine=arr.filter(function(_,i){return i%rows===r});if(mine.length<4)mine=arr.slice();
-    mine=shuffle(mine);var rep=Math.max(1,Math.ceil(16/mine.length)),seq=[];for(var k=0;k<rep;k++)seq=seq.concat(mine);
-    var imgs=seq.map(function(f){return'<img src="'+IMG+'w342'+esc(f.poster)+'" alt="">'}).join("");
-    h+='<div class="wrow'+(r%2?" rev":"")+'" style="--dur:'+(80+r*16)+'s">'+imgs+imgs+'</div>'}
-  $("wallRows").innerHTML=h;$("wall").hidden=false;$("wall").classList.add("ui");clearTimeout(wallT);wallT=setTimeout(function(){$("wall").classList.remove("ui")},3500);
+    mine=shuffle(mine);var rep=Math.max(1,Math.ceil(innerWidth*1.3/((pw+gap)*mine.length))),seq=[];for(var k=0;k<rep;k++)seq=seq.concat(mine);
+    var imgs=seq.map(function(f){return'<img src="'+IMG+'w500'+esc(f.poster)+'" alt="">'}).join("");
+    var half=seq.length*(pw+gap),dur=Math.round(half/(10+r*2));
+    h+='<div class="wrow'+(r%2?" rev":"")+'" style="--dur:'+dur+'s;gap:'+gap+'px">'+imgs+imgs+'</div>'}
+  var w=$("wall");w.style.gap=gap+"px";w.style.setProperty("--ph",ph+"px");
+  $("wallRows").innerHTML=h;w.hidden=false;w.classList.add("ui");clearTimeout(wallT);wallT=setTimeout(function(){w.classList.remove("ui")},3500);
+  try{if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(function(){})}catch(e){}
+  try{if(navigator.wakeLock)navigator.wakeLock.request("screen").then(function(l){wallLock=l}).catch(function(){})}catch(e){}}
+var slideT=null;
+function openSlides(){
+  var ps=films.filter(function(f){return f.poster});
+  if(ps.length<2){toast("This needs at least two films with posters. Add your TMDB key in Settings.");return}
+  var arr=shuffle(ps),i=0,cur=0;
+  $("wallRows").innerHTML='<div class="slides"><div class="sl"></div><div class="sl"></div><div class="cap" id="slCap"></div></div>';
+  var els=$("wallRows").querySelectorAll(".sl"),cap=$("slCap");
+  function next(){
+    var f=arr[i%arr.length];i++;var el=els[cur^1],old=els[cur];
+    el.innerHTML='<i style="background-image:url('+IMG+'w185'+esc(f.poster)+')"></i><img alt="" src="'+IMG+'w780'+esc(f.poster)+'">';
+    var go=function(){el.classList.add("on");old.classList.remove("on");cap.textContent=f.title+(f.year?" ("+f.year+")":"");cur^=1};
+    var im=el.querySelector("img");if(im.complete)go();else{im.onload=go;im.onerror=go}}
+  next();clearInterval(slideT);slideT=setInterval(next,14000);
+  var w=$("wall");w.style.gap="";w.hidden=false;w.classList.add("ui");clearTimeout(wallT);wallT=setTimeout(function(){w.classList.remove("ui")},3500);
   try{if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(function(){})}catch(e){}
   try{if(navigator.wakeLock)navigator.wakeLock.request("screen").then(function(l){wallLock=l}).catch(function(){})}catch(e){}}
 function closeWall(){
-  $("wall").hidden=true;$("wallRows").innerHTML="";
+  clearInterval(slideT);$("wall").hidden=true;$("wallRows").innerHTML="";
   try{if(document.fullscreenElement)document.exitFullscreen()}catch(e){}
   try{if(wallLock){wallLock.release();wallLock=null}}catch(e){}}
 $("wall").addEventListener("click",function(e){if(e.target.id==="wallX"){closeWall();return}$("wall").classList.add("ui");clearTimeout(wallT);wallT=setTimeout(function(){$("wall").classList.remove("ui")},3000)});
@@ -1063,7 +1095,12 @@ var THEMES=[
   {t:"Short and sweet",d:"100 minutes or under",f:function(f){return f.runtime>0&&f.runtime<=100}},
   {t:"Epic night",d:"2 hours 30 or longer",f:function(f){return f.runtime>=150}},
   {t:"Fresh picks",d:"Things you haven\u2019t watched yet",f:function(f){return !f.watched}}];
-function themePool(){var inc=$("thTv").checked;return films.filter(function(f){return inc||!isTV(f)})}
+var thSvc=[],aSvc=[];
+function themePool(){
+  var inc=$("thTv").checked,out=films.filter(function(f){return inc||!isTV(f)});
+  if($("thStrm").checked){var arr=stream.items.concat(inc?(stream.tv||[]):[]);
+    out=out.concat(arr.filter(function(m){return !owned(m)&&(!thSvc.length||m.svc.some(function(x){return thSvc.indexOf(x)>=0}))}))}
+  return out}
 function listFn(l){return function(f){return l.smart?smartMatch(f,l.smart):l.ids.indexOf(f.id)>=0}}
 function drawTheme(){
   var pool=themePool(),h="";
@@ -1073,17 +1110,36 @@ function drawTheme(){
   $("thList").innerHTML=h}
 $("themeBtn").onclick=function(){$("thStat").textContent="";drawTheme();$("themeSheet").hidden=false};
 $("thTv").onchange=drawTheme;
-$("thList").onclick=function(e){
+$("thList").onclick=async function(e){
   var b=e.target.closest("[data-th],[data-tl]");if(!b)return;
-  var fn,name;
-  if(b.hasAttribute("data-th")){var t=THEMES[+b.getAttribute("data-th")];fn=t.f;name=t.t}
-  else{var l=lists.filter(function(x){return x.id===b.getAttribute("data-tl")})[0];if(!l)return;fn=listFn(l);name=l.name}
+  var fn,name,needD=false,loose=false;
+  if(b.hasAttribute("data-th")){var t=THEMES[+b.getAttribute("data-th")];fn=t.f;name=t.t;needD=/Family|Short|Epic/.test(t.t);loose=/Short|Epic/.test(t.t)}
+  else{var l=lists.filter(function(x){return x.id===b.getAttribute("data-tl")})[0];if(!l)return;fn=listFn(l);name=l.name;
+    needD=!!(l.smart&&(l.smart.run||(l.smart.age!==""&&l.smart.age!==undefined)));loose=!!(l.smart&&l.smart.run)}
+  var strm=$("thStrm").checked;
+  if(strm&&needD&&tkey){
+    var cands=shuffle(themePool().filter(function(f){return f.svc&&f.tmdbId&&!f.det&&(loose||fn(f))})).slice(0,40);
+    if(cands.length){$("thStat").textContent="Looking up details for streaming titles\u2026";try{await fillDetails(cands,$("thStat"));saveStream()}catch(x){}}}
   var m=themePool().filter(fn);
+  if(strm&&needD)m=m.filter(function(f){return !f.svc||f.det});
   if(m.length<2){$("thStat").textContent="Only "+m.length+" title"+(m.length===1?"":"s")+" fit that theme. Try another, or add more films.";return}
   var pick=shuffle(m).slice(0,+$("thCount").value||10);
   sel=pick.map(function(f){return f.id});night=true;del=false;$("themeSheet").hidden=true;render();
   toast(name+": "+pick.length+" picked. Adjust, or start the draw.")};
 
+
+function drawSvcChips(id,arr){
+  var l=snames();
+  $(id).innerHTML=l.length?l.map(function(n){return'<button type="button" class="chip fchip" data-s="'+esc(n)+'" aria-pressed="'+(arr.indexOf(n)>=0)+'">'+esc(n)+'</button>'}).join(""):'<span class="meta">No streaming services loaded yet. Open the On streaming tab and refresh first.</span>'}
+function svcClick(arr,e,id){var b=e.target.closest(".fchip");if(!b||!b.hasAttribute("data-s"))return false;var n=b.getAttribute("data-s"),i=arr.indexOf(n);if(i>=0)arr.splice(i,1);else arr.push(n);drawSvcChips(id,arr);return true}
+$("thStrm").onchange=function(){$("thSvcWrap").hidden=!this.checked;if(this.checked){drawSvcChips("thSvc",thSvc);if(!stream.items.length)$("thStat").textContent="No streaming data for "+cname(country)+" yet. Open the On streaming tab and refresh first.";else $("thStat").textContent=""}drawTheme()};
+$("thSvc").onclick=function(e){if(svcClick(thSvc,e,"thSvc"))drawTheme()};
+function aSrcSync(){var on=($("aSrc").value==="all"||$("aSrc").value==="strm");$("aSvcWrap").hidden=!on;if(on)drawSvcChips("aSvc",aSvc)}
+$("aSrc").onchange=aSrcSync;
+$("aSvc").onclick=function(e){svcClick(aSvc,e,"aSvc")};
+var _ab=$("autoBtn").onclick;$("autoBtn").onclick=function(){_ab.call(this);aSrcSync()};
+$("csvBtn").onclick=function(){exportCsv()};
+$("lbBtn").onclick=function(){ACTIONS.lb()};
 var grp=null;
 function gpFilms(ids){return ids.map(function(id){return films.concat(sall()).filter(function(f){return f.id===id})[0]}).filter(Boolean)}
 function gpSetup(){
@@ -1416,7 +1472,7 @@ async function lbImport(files){
   if(!out.length)out.push("Nothing to import. Choose watched.csv, ratings.csv, diary.csv or watchlist.csv.");
   showInfo("Letterboxd import",out.map(function(t){return"<p>"+t+"</p>"}).join(""));render()}
 /* hub entries */
-HUBS.push({k:"sets",o:2,t:"Complete the set",d:function(){return"See which films in a series you\u2019re missing"}},{k:"people",o:3,t:"Directors and actors",d:function(){return"Browse your collection by person"}},{k:"wish",o:4,t:"Wishlist",d:function(){var n=wish.length,x=streamingWish().length;return n?n+" saved"+(x?" \u00b7 "+x+" streaming now":""):"Films and shows you want"}},{k:"lb",o:6,t:"Import from Letterboxd",d:function(){return"Watched films, ratings and watchlist from a Letterboxd export"}});
+HUBS.push({k:"sets",o:2,t:"Complete the set",d:function(){return"See which films in a series you\u2019re missing"}},{k:"people",o:3,t:"Directors and actors",d:function(){return"Browse your collection by person"}},{k:"wish",o:4,t:"Wishlist",d:function(){var n=wish.length,x=streamingWish().length;return n?n+" saved"+(x?" \u00b7 "+x+" streaming now":""):"Films and shows you want"}});
 PAGES.sets=setsHtml;PAGES.people=peopleHtml;PAGES.wish=wishHtml;
 ACTIONS.x2=function(){var el=$("x2stat");if(el)el.textContent="Starting\u2026";ensureX2(films).then(function(ok){if(ok){toast("Cast and crew updated.");render()}})};
 ACTIONS.findsets=async function(){
