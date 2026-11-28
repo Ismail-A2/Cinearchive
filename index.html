@@ -178,6 +178,7 @@ details.how a{color:var(--brass)}
 .res{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px;margin-top:8px}
 .res img,.res i{width:36px;height:54px;border-radius:3px;object-fit:cover;background:var(--curtain);flex:none}
 .res.on{border-color:var(--brass)}
+.gmore{height:1px;grid-column:1/-1}
 .res.dim{opacity:.55}
 .gpgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px;margin-top:12px;max-height:50vh;overflow-y:auto;padding:4px}
 .gpc{background:none;border:0;padding:0;border-radius:6px;position:relative}
@@ -408,6 +409,20 @@ button.railt{background:none;border:0;padding:0;color:inherit;font:inherit;curso
 <script>
 (function(){
 try{localStorage.removeItem("cinearchive:plex")}catch(e){}
+(function(){
+  var orig=Storage.prototype.setItem,warned=0;
+  function isQuota(e){return e&&(e.name==="QuotaExceededError"||e.name==="NS_ERROR_DOM_QUOTA_REACHED"||e.code===22||e.code===1014)}
+  function caches(keep){var out=[];try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k!==keep&&/^cinearchive:(disc:|stream)/.test(k))out.push(k)}}catch(e){}
+    return out.filter(function(x){return /disc:/.test(x)}).concat(out.filter(function(x){return /stream:/.test(x)}),out.filter(function(x){return /stream2$/.test(x)}))}
+  Storage.prototype.setItem=function(k,v){
+    try{orig.call(this,k,v)}
+    catch(e){
+      if(this!==localStorage||!isQuota(e))throw e;
+      var order=caches(k);
+      for(var i=0;i<order.length;i++){try{localStorage.removeItem(order[i]);orig.call(this,k,v);return}catch(e2){if(!isQuota(e2))throw e2}}
+      if(Date.now()-warned>30000){warned=Date.now();setTimeout(function(){window.dispatchEvent(new Event("ca-storage-full"))},0)}
+      throw e}}
+})();
 var KEY="cinearchive:v1";
 var films=[];
 try{var raw=localStorage.getItem(KEY);if(raw)films=JSON.parse(raw)}catch(e){}
@@ -417,7 +432,7 @@ function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;
 function hue(t){var h=0;for(var i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))%360;return h}
 function bg(t){var h=hue(t);return"linear-gradient(160deg,hsl("+h+",42%,30%),hsl("+((h+45)%360)+",48%,11%))"}
 var IMG="https://image.tmdb.org/t/p/";
-function poster(f,extra){var im=f.poster?'<img src="'+IMG+'w342'+esc(f.poster)+'" alt="" loading="lazy">':"";return'<div class="poster'+(im?" img":"")+'" style="background:'+bg(f.title)+'">'+im+(extra||"")+'<div class="pt">'+esc(f.title)+'</div><div class="py">'+esc(f.year||"")+(f.genre?" \u00b7 "+esc(f.genre):"")+'</div></div>'}
+function poster(f,extra){var im=f.poster?'<img src="'+IMG+'w342'+esc(f.poster)+'" srcset="'+IMG+'w185'+esc(f.poster)+' 185w,'+IMG+'w342'+esc(f.poster)+' 342w" sizes="(max-width:640px) 44vw,180px" alt="" loading="lazy" decoding="async">':"";return'<div class="poster'+(im?" img":"")+'" style="background:'+bg(f.title)+'">'+im+(extra||"")+'<div class="pt">'+esc(f.title)+'</div><div class="py">'+esc(f.year||"")+(f.genre?" \u00b7 "+esc(f.genre):"")+'</div></div>'}
 var filter="All",night=false,sel=[],tab="lib",del=false,listId="",sortKey="title",skind="film",genreKey="";
 var FILTERS=["All","Physical","Digital","Unwatched"];
 function render(){
@@ -461,7 +476,7 @@ function buildChips(){
   $("chips").innerHTML=(tab==="str"?kc+'<span class="meta"> | </span>':"")+(tab==="str"?["All"].concat(snames()):FILTERS).map(function(f){return'<button class="chip" data-f="'+f+'" aria-pressed="'+(f===filter)+'">'+esc(f)+'</button>'}).join("")}
 buildChips();
 $("chips").addEventListener("click",function(e){var k=e.target.getAttribute("data-k");if(k){skind=k;filter="All";genreKey="";buildChips();render();return}var f=e.target.getAttribute("data-f");if(!f)return;filter=f;[].forEach.call($("chips").children,function(c){if(c.hasAttribute("data-f"))c.setAttribute("aria-pressed",c.getAttribute("data-f")===f)});render()});
-$("q").addEventListener("input",render);
+var qT=0;$("q").addEventListener("input",function(){clearTimeout(qT);qT=setTimeout(render,160)});
 function toast(m){var t=document.createElement("div");t.className="toast";t.textContent=m;document.body.appendChild(t);setTimeout(function(){t.remove()},2200)}
 var gridClick=function(e){
   var c=e.target.closest(".card");if(!c)return;var sid=c.getAttribute("data-sid");if(sid){if(night){var j=sel.indexOf(sid);if(j>=0)sel.splice(j,1);else if(sel.length>=30){toast("Thirty films is the maximum.");return}else sel.push(sid);render()}else openStream(sid);return}var id=c.getAttribute("data-id");
@@ -471,7 +486,6 @@ $("grid").addEventListener("click",gridClick);$("rails").addEventListener("click
 function toLib(){var b=$("tabs").querySelector('[data-t="lib"]');if(b)b.click()}
 $("nightBtn").addEventListener("click",function(){if(tab==="his"||tab==="more"){toLib();night=true;del=false;sel=[];render();return}night=!night;del=false;sel=[];render()});
 $("delBtn").addEventListener("click",function(){if(tab==="his"||tab==="more"){toLib();del=true;night=false;sel=[];render();return}del=!del;night=false;sel=[];render()});
-$("selAll").addEventListener("click",function(){var ids=[].map.call($("grid").querySelectorAll(".card"),function(c){return c.getAttribute("data-id")});sel=sel.length===ids.length?[]:ids;render()});
 var armed=0;
 $("delGo").addEventListener("click",function(){
   if(!sel.length)return;
@@ -905,8 +919,34 @@ function openDisc(id){
       if(nf.kind==="tv"&&tkey)tmdb("/tv/"+nf.tmdbId).then(function(d){nf.seasons=d.number_of_seasons;save();render()}).catch(function(){})}
     save();$("detail").hidden=true;render()}}
 $("rails").addEventListener("click",function(e){var c=e.target.closest("[data-did]");if(c)openDisc(c.getAttribute("data-did"))});
+/* windowed grid: draw 60 cards at a time */
+(function(){
+  var g=$("grid"),desc=Object.getOwnPropertyDescriptor(Element.prototype,"innerHTML"),PAGE=60,chunks=[],shown=0,sig="",io=null,mk='<button class="card';
+  function viewSig(){return[tab,skind,filter,genreKey,listId,sortKey,ssort,ageKey,$("q").value,country].join("|")}
+  function split(h){var parts=h.split(mk);if(parts[0]!=="")return null;return parts.slice(1).map(function(p){return mk+p})}
+  function watch(){
+    if(io){io.disconnect();io=null}
+    var el=$("gmore");if(!el)return;
+    if(!("IntersectionObserver" in window)){el.insertAdjacentHTML("beforebegin",chunks.slice(shown).join(""));shown=chunks.length;el.remove();return}
+    io=new IntersectionObserver(function(es){
+      if(!es[0].isIntersecting)return;
+      var n=Math.min(shown+PAGE,chunks.length),m=$("gmore");if(!m)return;
+      m.insertAdjacentHTML("beforebegin",chunks.slice(shown,n).join(""));shown=n;
+      if(n>=chunks.length){m.remove();io.disconnect();io=null}else watch()},{rootMargin:"900px"});
+    io.observe(el)}
+  Object.defineProperty(g,"innerHTML",{configurable:true,get:function(){return desc.get.call(g)},set:function(h){
+    var cards=(typeof h==="string"&&h.indexOf(mk)>=0)?split(h):null;
+    if(!cards||cards.length<=PAGE){chunks=cards||[];shown=0;if(io){io.disconnect();io=null}desc.set.call(g,h);return}
+    var sg=viewSig();if(sg!==sig){shown=0;sig=sg}if(!shown)shown=PAGE;
+    chunks=cards;var n=Math.min(shown,cards.length);
+    desc.set.call(g,cards.slice(0,n).join("")+(n<cards.length?'<div class="gmore" id="gmore"></div>':""));watch()}});
+  window.gridIdsAll=function(){return chunks.map(function(c){var m=/data-id="([^"]+)"/.exec(c);return m&&m[1]}).filter(Boolean)};
+})();
+$("selAll").addEventListener("click",function(){var ids=window.gridIdsAll();if(!ids.length)ids=[].map.call($("grid").querySelectorAll(".card"),function(c){return c.getAttribute("data-id")});sel=sel.length===ids.length?[]:ids;render()});
+window.addEventListener("ca-storage-full",function(){toast("Storage is full, so recent changes may not be saved. Export a backup in Settings, then clear saved lists.")});
 /* storage readout and clean-up */
 function fmtBytes(n){return n<1024?n+" B":n<1048576?(n/1024).toFixed(0)+" KB":n<1073741824?(n/1048576).toFixed(1)+" MB":(n/1073741824).toFixed(1)+" GB"}
+function lsUsage(){var t=0;try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);t+=(k.length+(localStorage.getItem(k)||"").length)*2}}catch(e){}return t}
 function lsBytes(re){var t=0;try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k.indexOf("cinearchive:")===0&&re.test(k))t+=(k.length+(localStorage.getItem(k)||"").length)*2}}catch(e){}return t}
 async function imageCaches(){
   var out=[];if(!window.caches)return out;
@@ -918,6 +958,8 @@ async function checkStorage(){
   try{if(navigator.storage&&navigator.storage.estimate){var e=await navigator.storage.estimate();lines.push("<b>Total on this device: "+fmtBytes(e.usage||0)+"</b> (your device\u2019s estimate, which can overstate saved images)")}else lines.push("Your browser can\u2019t report a total.")}catch(x){lines.push("Your browser can\u2019t report a total.")}
   lines.push("Your collection, lists and history: "+fmtBytes(mine));
   lines.push("Saved streaming and Discover lists: "+fmtBytes(shelves));
+  var used=lsUsage(),pct=Math.round(used/5242880*100);
+  lines.push("Space used by the app: "+fmtBytes(used)+" of about 5 MB ("+pct+"%)"+(pct>=75?" \u2014 <b>getting full</b>. Export a backup, then clear saved lists.":""));
   var all=await imageCaches(),n=all.filter(function(x){return x.img}).length;
   lines.push("Saved posters and images: "+n+" file"+(n===1?"":"s"));
   el.innerHTML=lines.join("<br>")}
@@ -1054,7 +1096,7 @@ function openWall(){
   for(var r=0;r<rows;r++){
     var mine=arr.filter(function(_,i){return i%rows===r});if(mine.length<4)mine=arr.slice();
     mine=shuffle(mine);var rep=Math.max(1,Math.ceil(innerWidth*1.3/((pw+gap)*mine.length))),seq=[];for(var k=0;k<rep;k++)seq=seq.concat(mine);
-    var imgs=seq.map(function(f){return'<img src="'+IMG+'w500'+esc(f.poster)+'" alt="">'}).join("");
+    var imgs=seq.map(function(f){return'<img src="'+IMG+'w342'+esc(f.poster)+'" alt="" decoding="async">'}).join("");
     var half=seq.length*(pw+gap),dur=Math.round(half/(10+r*2));
     h+='<div class="wrow'+(r%2?" rev":"")+'" style="--dur:'+dur+'s;gap:'+gap+'px">'+imgs+imgs+'</div>'}
   var w=$("wall");w.style.gap=gap+"px";w.style.setProperty("--ph",ph+"px");
@@ -1497,7 +1539,8 @@ $("rails").addEventListener("click",function(e){
 $("rails").addEventListener("keydown",function(e){if(e.target&&e.target.id==="wq"&&e.key==="Enter"){e.preventDefault();ACTIONS.wsearch()}});
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(function(){});
 buildListSel();buildSortSel();render();
-if(tkey&&(Date.now()-stream.at>864e5||!stream.tv||!stream.ids||stream.n!==SVC.length))refreshStream(true);
+(window.requestIdleCallback||function(f){setTimeout(f,1500)})(function(){if(tkey&&(Date.now()-stream.at>864e5||!stream.tv||!stream.ids||stream.n!==SVC.length))refreshStream(true)},{timeout:5000});
+(function(){var u=lsUsage();if(u>=5242880*.75)setTimeout(function(){toast("Storage is getting full ("+fmtBytes(u)+" of about 5 MB). Open Settings to export a backup and clear saved lists.")},2500)})();
 })();
 </script>
 </body>
